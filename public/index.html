@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phần Thi Hỏi - Đáp</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: "Times New Roman", Times, serif; }
+        .btn-active:active { transform: scale(0.95); }
+        .glass { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); }
+        @keyframes ring { 0% { transform: rotate(0); } 25% { transform: rotate(15deg); } 50% { transform: rotate(0); } 75% { transform: rotate(-15deg); } 100% { transform: rotate(0); } }
+        .animate-ring { animation: ring 0.5s ease-in-out infinite; }
+        #question-text::-webkit-scrollbar { width: 8px; }
+        #question-text::-webkit-scrollbar-track { background: transparent; }
+        #question-text::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 20px; border: 3px solid transparent; background-clip: content-box; }
+        #question-text::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-yellow-50 to-orange-100 text-slate-900 h-screen overflow-hidden selection:bg-yellow-200">
+
+    <audio id="audio-timeout" src="bell.mp3" preload="auto" loop="false"></audio>
+    <audio id="audio-bell" src="bell.mp3" preload="auto" loop="false"></audio>
+    <audio id="audio-winner" src="Am_thanh_chuc_mung.mp3" preload="auto" loop="false"></audio>
+
+    <div id="sound-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
+        <button onclick="enableSound()" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-6 px-12 rounded-full text-3xl shadow-2xl animate-bounce">
+            <i class="fas fa-volume-up mr-2"></i> BẤM ĐỂ BẮT ĐẦU
+        </button>
+    </div>
+
+    <!-- MỚI: Thông báo mất kết nối -->
+    <div id="connection-status" class="hidden fixed top-0 left-0 w-full bg-red-600 text-white text-center py-2 z-50 font-bold animate-pulse">
+        <i class="fas fa-wifi mr-2"></i> Mất kết nối! Đang thử kết nối lại...
+    </div>
+
+    <!-- ROLE SCREEN -->
+    <div id="role-screen" class="hidden h-full flex items-center justify-center p-4">
+        <div class="max-w-md w-full glass rounded-3xl p-8 border-4 border-yellow-400 shadow-2xl">
+            <h1 class="text-4xl font-bold text-center text-yellow-800 mb-8 uppercase drop-shadow-sm">Chọn Vai Trò</h1>
+            <button onclick="selectRole('HOST')" class="w-full bg-gradient-to-r from-yellow-500 to-orange-600 text-white p-6 rounded-2xl mb-4 flex items-center justify-center gap-4 shadow-lg hover:scale-105 transition-transform">
+                <i class="fas fa-desktop text-3xl"></i>
+                <div class="text-left"><div class="font-bold text-2xl">Màn hình trung tâm</div></div>
+            </button>
+            <div class="space-y-3 mt-6">
+                <p class="text-center text-gray-500 font-bold uppercase tracking-widest">Chọn Đội Chơi</p>
+                <div id="team-buttons" class="grid grid-cols-1 gap-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- HOST SCREEN -->
+    <div id="host-screen" class="hidden h-full flex flex-col">
+        <div class="h-24 bg-gradient-to-r from-yellow-600 to-orange-600 text-white flex items-center justify-between px-8 shadow-lg z-20">
+            <h1 class="text-4xl font-bold uppercase drop-shadow-md">Phần Thi Hỏi - Đáp</h1>
+            <div class="flex gap-4 items-center">
+                <button id="btn-round-1" onclick="changeRound(1)" class="px-6 py-2 rounded-full font-bold text-xl transition-all border-2 border-white bg-white text-orange-600 shadow-lg">Vòng 1</button>
+                <button id="btn-round-2" onclick="changeRound(2)" class="px-6 py-2 rounded-full font-bold text-xl transition-all border-2 border-white/50 text-white/70 hover:bg-white/10">Vòng 2</button>
+                <button onclick="resetGame()" class="ml-4 px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-full font-bold shadow-lg border-2 border-white transition-all transform hover:scale-105" title="Làm mới game">
+                    <i class="fas fa-power-off mr-2"></i> RESET
+                </button>
+            </div>
+        </div>
+
+        <div class="flex-1 relative overflow-hidden">
+            <!-- Vòng 1 Select -->
+            <div id="view-r1-select" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-orange-50">
+                <h2 class="text-5xl font-bold text-yellow-800 mb-12 uppercase">Lựa chọn gói câu hỏi</h2>
+                <div class="grid grid-cols-5 gap-8 w-full px-16">
+                    <button onclick="selectPack(1)" id="pack-1" class="h-64 bg-gradient-to-br from-blue-500 to-blue-700 text-white text-6xl font-black rounded-3xl shadow-2xl hover:scale-105 transition-transform border-4 border-white">1</button>
+                    <button onclick="selectPack(2)" id="pack-2" class="h-64 bg-gradient-to-br from-green-500 to-green-700 text-white text-6xl font-black rounded-3xl shadow-2xl hover:scale-105 transition-transform border-4 border-white">2</button>
+                    <button onclick="selectPack(3)" id="pack-3" class="h-64 bg-gradient-to-br from-purple-500 to-purple-700 text-white text-6xl font-black rounded-3xl shadow-2xl hover:scale-105 transition-transform border-4 border-white">3</button>
+                    <button onclick="selectPack(4)" id="pack-4" class="h-64 bg-gradient-to-br from-red-500 to-red-700 text-white text-6xl font-black rounded-3xl shadow-2xl hover:scale-105 transition-transform border-4 border-white">4</button>
+                    <button onclick="selectPack(5)" id="pack-5" class="h-64 bg-gradient-to-br from-yellow-500 to-yellow-700 text-white text-6xl font-black rounded-3xl shadow-2xl hover:scale-105 transition-transform border-4 border-white">5</button>
+                </div>
+            </div>
+
+            <!-- Câu hỏi View -->
+            <div id="view-question" class="hidden absolute inset-0 flex">
+                <div class="w-2/3 p-8 flex flex-col justify-center border-r-4 border-yellow-200 bg-white/50 relative">
+                    <div id="btn-start-game" class="absolute inset-0 flex items-center justify-center z-20 bg-white/90 backdrop-blur-sm">
+                        <button onclick="showQuestion()" class="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-400 hover:to-green-500 text-white text-4xl font-bold py-8 px-16 rounded-2xl shadow-2xl transform hover:scale-105 transition-all animate-bounce">
+                            <i class="fas fa-play mr-4"></i> BẮT ĐẦU
+                        </button>
+                    </div>
+                    <div id="question-text" class="drop-shadow-sm z-10 w-full max-h-full overflow-y-auto pr-4 transition-all duration-300">
+                        Nội dung câu hỏi...
+                    </div>
+                </div>
+
+                <div class="w-1/3 flex flex-col bg-white/80 backdrop-blur-sm">
+                    <div class="flex-1 flex flex-row items-baseline justify-center gap-4 overflow-hidden">
+                        <div id="timer-display" class="text-9xl font-bold text-yellow-600 leading-none drop-shadow-md">05</div>
+                        <div id="timer-label" class="text-4xl font-bold uppercase text-slate-400">Giây</div>
+                    </div>
+
+                    <!-- Controls Vòng 1 -->
+                    <div id="controls-r1" class="hidden p-4 border-t border-yellow-200 bg-yellow-50 flex-shrink-0">
+                        <div class="grid grid-cols-2 gap-2 mb-3">
+                            <button onclick="startConsult()" class="py-3 bg-blue-600 hover:bg-blue-700 text-white text-lg font-bold rounded-xl shadow">5s Hội Ý</button>
+                            
+                            <!-- BẮT ĐẦU: Cụm nút 2 Phút + Reset -->
+                            <div class="flex gap-1">
+                                <button onclick="startR1AnswerTimer()" class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-lg font-bold rounded-xl shadow border-2 border-indigo-400">2 Phút</button>
+                                <button onclick="resetTimer(120)" class="px-3 bg-slate-200 hover:bg-slate-300 rounded-xl flex items-center justify-center shadow" title="Đặt lại 120s"><i class="fas fa-sync text-slate-500"></i></button>
+                            </div>
+                        </div>
+                        <button onclick="startSteal()" class="w-full py-3 mb-3 bg-red-600 hover:bg-red-700 text-white text-lg font-bold rounded-xl shadow">GIÀNH QUYỀN (5s)</button>
+
+                        <div class="flex justify-between gap-2">
+                            <!-- NÚT LINK ĐÁP ÁN -->
+                            <a id="btn-answer-link-r1" href="#" target="_blank" class="hidden flex-1 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold flex items-center justify-center">
+                                <i class="fas fa-book-open mr-2"></i> ĐÁP ÁN
+                            </a>
+                            <button onclick="nextQuestion()" id="btn-next-q-r1" class="flex-1 py-3 bg-slate-200 hover:bg-slate-300 rounded-lg font-bold">Câu Tiếp <i class="fas fa-chevron-right ml-2"></i></button>
+                            <button onclick="backHomeR1()" id="btn-home" class="hidden flex-1 py-3 bg-orange-500 hover:bg-orange-600 text-white rounded-lg font-bold"><i class="fas fa-home mr-2"></i>Trang Chủ</button>
+                        </div>
+                    </div>
+
+                    <!-- Controls Vòng 2 -->
+                    <div id="controls-r2" class="hidden p-4 border-t border-yellow-200 bg-yellow-50 flex flex-col gap-3 flex-shrink-0">
+                        <div class="flex gap-2">
+                            <button onclick="startR2()" class="flex-1 py-4 bg-green-600 hover:bg-green-700 text-white text-xl font-bold rounded-xl shadow-lg">BẮT ĐẦU</button>
+                            <button onclick="resetTimer()" class="px-4 bg-slate-200 hover:bg-slate-300 rounded-xl"><i class="fas fa-sync fa-2x text-slate-500"></i></button>
+                        </div>
+                        
+                        <button onclick="startSteal()" class="w-full py-3 bg-red-600 hover:bg-red-700 text-white text-xl font-bold rounded-xl shadow border-2 border-red-500 animate-pulse">
+                            <i class="fas fa-bell mr-2"></i>GIÀNH QUYỀN (5s)
+                        </button>
+
+                        <div class="flex gap-2">
+                            <a id="btn-answer-link-r2" href="#" target="_blank" class="hidden flex-1 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold flex items-center justify-center shadow">
+                                <i class="fas fa-book-open mr-2"></i> ĐÁP ÁN
+                            </a>
+                            <button onclick="nextQuestion()" class="flex-1 py-3 bg-slate-200 hover:bg-slate-300 rounded-lg font-bold text-slate-600">
+                                Câu Tiếp <i class="fas fa-chevron-right ml-2"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="h-32 bg-white flex items-center justify-center relative overflow-hidden" style="box-shadow: 0 -4px 20px rgba(0,0,0,0.05); border-top: 1px solid rgba(253, 224, 71, 0.3);">
+            <div id="winner-box" class="hidden flex flex-col items-center justify-center bg-yellow-50 px-16 py-2 rounded-full shadow-lg border border-yellow-300 animate-bounce">
+                <div class="text-sm font-bold uppercase text-slate-400 tracking-widest mb-1 opacity-80">ĐỘI GIÀNH QUYỀN TRẢ LỜI NHANH NHẤT LÀ</div>
+                <div class="flex items-center gap-6">
+                    <i class="fas fa-bell text-3xl text-yellow-600 animate-ring"></i>
+                    <div id="winner-name" class="text-5xl font-black uppercase text-slate-800">ĐỘI 1</div>
+                    <i class="fas fa-bell text-3xl text-yellow-600 animate-ring"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TEAM SCREEN -->
+    <div id="team-screen" class="hidden h-full flex flex-col bg-slate-100">
+        <div class="p-4 bg-white border-b-4 border-yellow-400 flex justify-between items-center shadow-md z-10">
+            <h2 id="my-team-name" class="text-2xl font-bold text-slate-800">Đội ...</h2>
+            <div id="team-timer" class="text-4xl font-bold text-yellow-600">00</div>
+        </div>
+        <!-- VÙNG CHỌN GÓI CÂU HỎI CỦA TEAM (ĐÃ ẨN) -->
+        <div id="team-r1-select" class="hidden flex-1 p-4 grid grid-cols-2 gap-4 content-center"></div>
+        
+        <div id="team-buzzer-view" class="hidden flex-1 flex items-center justify-center relative">
+            <!-- THÔNG BÁO CHỜ CHO TEAM -->
+            <div id="team-waiting-msg" class="text-3xl text-slate-400 font-bold uppercase animate-pulse text-center leading-relaxed">
+                <i class="fas fa-tv text-6xl mb-4 text-slate-300"></i><br>
+                MỜI NHÌN LÊN MÀN HÌNH<br>ĐỂ CHỌN GÓI CÂU HỎI
+            </div>
+            
+            <button id="buzz-btn" onclick="buzz()" class="hidden w-72 h-72 rounded-full shadow-2xl border-8 flex flex-col items-center justify-center transition-all bg-green-500 border-green-300 text-white animate-bounce cursor-pointer active:scale-95" disabled>
+                <i id="btn-icon" class="fas fa-bell text-7xl mb-2"></i>
+                <span id="btn-text" class="text-3xl font-black uppercase">BẤM NGAY!</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let socket;
+        try {
+            if (typeof io !== 'undefined') {
+                // TỐI ƯU HÓA: Cấu hình kết nối để ổn định hơn trên 4G
+                socket = io({ 
+                    transports: ['websocket', 'polling'], 
+                    upgrade: true,
+                    reconnection: true,             // Tự động kết nối lại
+                    reconnectionAttempts: Infinity, // Thử lại mãi mãi
+                    reconnectionDelay: 1000,        // Thử lại sau 1s
+                    reconnectionDelayMax: 5000,     // Tối đa 5s
+                    timeout: 20000                  // Timeout 20s
+                });
+            } else {
+                console.warn("Socket.io chưa được tải.");
+            }
+        } catch(e) { console.error(e); }
+
+        let myRole, myTeam, audioCtx;
+        let lastGameState = null;
+        
+        function enableSound() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            document.getElementById('sound-overlay').classList.add('hidden');
+            document.getElementById('role-screen').classList.remove('hidden');
+            const audioTimeout = document.getElementById('audio-timeout');
+            if(audioTimeout) {
+                audioTimeout.load();
+                audioTimeout.play().then(() => { audioTimeout.pause(); audioTimeout.currentTime = 0; }).catch(e => console.log(e));
+            }
+        }
+
+        function playFileSound(elementId) {
+            const el = document.getElementById(elementId);
+            if(el) { el.loop = false; el.currentTime = 0; el.play().catch(e => console.error(e)); }
+        }
+
+        function playTone(freq, type, duration) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+            osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function formatQuestion(text) {
+            if (!text) return "Đang chờ câu hỏi...";
+            return text.replace(/(Gói [1-5])/gi, '<span class="text-red-600 font-black uppercase tracking-wider">$1</span>');
+        }
+
+        function getQuestionClass(length) {
+            const base = "font-bold text-black leading-snug drop-shadow-sm z-10 w-full max-h-full overflow-y-auto pr-4 transition-all duration-300 flex items-center";
+            if (length < 100) return `${base} text-6xl justify-center text-center`;
+            else if (length < 200) return `${base} text-4xl justify-center text-center`;
+            else return `${base} text-3xl text-justify`;
+        }
+
+        function renderGameUI() {
+            if (!lastGameState) return;
+            const state = lastGameState;
+
+            const qText = state.question ? state.question.text : "";
+            const qLink = state.question ? state.question.link : "";
+
+            // --- XỬ LÝ LÀM MỜ TÊN ĐỘI ĐÃ CHỌN ---
+            if (state.takenTeams) {
+                state.takenTeams.forEach(teamName => {
+                    const btns = document.getElementById('team-buttons').querySelectorAll('button');
+                    btns.forEach(btn => {
+                        if (btn.querySelector('span').innerText === teamName) {
+                            btn.disabled = true;
+                            btn.className = "w-full bg-gray-200 border-2 border-gray-300 p-4 rounded-xl text-left font-bold text-gray-400 flex justify-between items-center cursor-not-allowed";
+                            btn.querySelector('i').className = "fas fa-lock text-gray-400";
+                        }
+                    });
+                });
+            }
+
+            if (myRole === 'HOST') {
+                document.getElementById('btn-round-1').className = state.currentRound === 1 ? "px-6 py-2 rounded-full font-bold text-xl border-2 border-white bg-white text-orange-600 shadow-lg" : "px-6 py-2 rounded-full font-bold text-xl border-2 border-white/50 text-white/70 hover:bg-white/10";
+                document.getElementById('btn-round-2').className = state.currentRound === 2 ? "px-6 py-2 rounded-full font-bold text-xl border-2 border-white bg-white text-orange-600 shadow-lg" : "px-6 py-2 rounded-full font-bold text-xl border-2 border-white/50 text-white/70 hover:bg-white/10";
+
+                if (state.screen === 'R1_SELECT') {
+                    document.getElementById('view-r1-select').classList.remove('hidden');
+                    document.getElementById('view-question').classList.add('hidden');
+                    state.disabledPacks.forEach(id => {
+                        const pBtn = document.getElementById(`pack-${id}`);
+                        if(pBtn) pBtn.className = "h-64 bg-gray-400 text-gray-200 text-6xl font-black rounded-3xl border-4 border-gray-300 cursor-not-allowed";
+                    });
+                } else {
+                    document.getElementById('view-r1-select').classList.add('hidden');
+                    document.getElementById('view-question').classList.remove('hidden');
+                    
+                    const btnStartGame = document.getElementById('btn-start-game');
+                    if (state.isQuestionHidden) btnStartGame.classList.remove('hidden');
+                    else btnStartGame.classList.add('hidden');
+
+                    if(state.currentRound === 1) {
+                        document.getElementById('controls-r1').classList.remove('hidden');
+                        document.getElementById('controls-r2').classList.add('hidden');
+                        
+                        const btnLinkR1 = document.getElementById('btn-answer-link-r1');
+                        if (qLink) {
+                            btnLinkR1.classList.remove('hidden');
+                            btnLinkR1.href = qLink;
+                        } else {
+                            btnLinkR1.classList.add('hidden');
+                        }
+
+                        if(state.isLastQuestion) {
+                            document.getElementById('btn-next-q-r1').classList.add('hidden');
+                            document.getElementById('btn-home').classList.remove('hidden');
+                        } else {
+                            document.getElementById('btn-next-q-r1').classList.remove('hidden');
+                            document.getElementById('btn-home').classList.add('hidden');
+                        }
+                    } else {
+                        document.getElementById('controls-r1').classList.add('hidden');
+                        document.getElementById('controls-r2').classList.remove('hidden');
+
+                        const btnLinkR2 = document.getElementById('btn-answer-link-r2');
+                        if (qLink) {
+                            btnLinkR2.classList.remove('hidden');
+                            btnLinkR2.href = qLink;
+                        } else {
+                            btnLinkR2.classList.add('hidden');
+                        }
+                    }
+                }
+
+                const qEl = document.getElementById('question-text');
+                qEl.innerHTML = formatQuestion(qText);
+                qEl.className = getQuestionClass(qText ? qText.length : 0);
+
+                document.getElementById('timer-display').innerText = state.timer < 10 ? `0${state.timer}` : state.timer;
+
+                const winBox = document.getElementById('winner-box');
+                if (state.winner) {
+                    winBox.classList.remove('hidden');
+                    document.getElementById('winner-name').innerText = state.winner;
+                } else {
+                    winBox.classList.add('hidden');
+                }
+            }
+
+            if (myRole === 'TEAM') {
+                document.getElementById('team-timer').innerText = state.timer < 10 ? `0${state.timer}` : state.timer;
+
+                // --- SỬA LOGIC TEAM: Luôn ẩn phần chọn gói, chỉ hiện thông báo chờ ---
+                document.getElementById('team-r1-select').classList.add('hidden');
+                document.getElementById('team-buzzer-view').classList.remove('hidden');
+
+                const btn = document.getElementById('buzz-btn');
+                const waitMsg = document.getElementById('team-waiting-msg');
+
+                if (state.screen === 'R1_SELECT') {
+                    // Trạng thái chọn gói: Ẩn nút, hiện thông báo
+                    btn.classList.add('hidden');
+                    waitMsg.classList.remove('hidden');
+                    waitMsg.innerHTML = '<i class="fas fa-tv text-6xl mb-4 text-slate-300"></i><br>MỜI NHÌN LÊN MÀN HÌNH<br>ĐỂ CHỌN GÓI CÂU HỎI';
+                } else {
+                    // Trạng thái khác (vào câu hỏi)
+                    if (state.isQuestionHidden) {
+                        btn.classList.add('hidden');
+                        waitMsg.classList.remove('hidden');
+                        waitMsg.innerText = "CHỜ CÂU HỎI...";
+                    } else {
+                        if (state.winner) {
+                            btn.classList.remove('hidden');
+                            waitMsg.classList.add('hidden');
+                            btn.disabled = true;
+                            if (state.winner === myTeam) {
+                                btn.className = "w-72 h-72 rounded-full shadow-[0_0_60px_rgba(250,204,21,0.8)] border-8 flex flex-col items-center justify-center bg-yellow-400 border-yellow-200 text-white scale-110";
+                                btn.innerHTML = `<i class="fas fa-trophy text-6xl mb-2"></i><span class="text-2xl font-black uppercase">BẠN THẮNG!</span>`;
+                            } else {
+                                btn.className = "w-72 h-72 rounded-full border-8 flex flex-col items-center justify-center bg-slate-200 border-slate-300 text-slate-400 animate-pulse";
+                                btn.innerHTML = `<i class="fas fa-sad-tear text-6xl mb-2"></i><span class="text-2xl font-black uppercase">CHẬM TAY RỒI</span>`;
+                            }
+                        } else {
+                            if (state.canBuzz) {
+                                btn.classList.remove('hidden');
+                                waitMsg.classList.add('hidden');
+                                btn.disabled = false;
+                                btn.className = "w-72 h-72 rounded-full shadow-[0_0_40px_rgba(34,197,94,0.6)] border-8 flex flex-col items-center justify-center bg-green-500 border-green-300 text-white animate-bounce cursor-pointer active:scale-95";
+                                btn.innerHTML = `<i class="fas fa-bell text-7xl mb-2"></i><span class="text-3xl font-black uppercase">BẤM NGAY!</span>`;
+                            } 
+                            else if (state.phase === 'STEAL' && state.timer > 0) {
+                                btn.classList.remove('hidden');
+                                waitMsg.classList.add('hidden');
+                                btn.disabled = true;
+                                btn.className = "w-72 h-72 rounded-full border-8 border-yellow-300 bg-yellow-100 text-yellow-600 flex flex-col items-center justify-center cursor-wait animate-pulse";
+                                btn.innerHTML = `<i class="fas fa-brain text-6xl mb-2"></i><span class="text-2xl font-bold">SUY NGHĨ...</span>`;
+                            }
+                            else if (state.phase === 'NORMAL' && state.timer === 0) {
+                                btn.classList.add('hidden');
+                                waitMsg.classList.remove('hidden');
+                                waitMsg.innerText = "HẾT GIỜ";
+                            }
+                            else {
+                                btn.classList.add('hidden');
+                                waitMsg.classList.remove('hidden');
+                                waitMsg.innerText = "CHỜ TÍN HIỆU...";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if(socket) {
+            // MỚI: Xử lý sự kiện mất kết nối/kết nối lại
+            socket.on('disconnect', () => {
+                document.getElementById('connection-status').classList.remove('hidden');
+            });
+
+            socket.on('connect', () => {
+                document.getElementById('connection-status').classList.add('hidden');
+                // Nếu là HOST thì không cần đăng ký lại đội, nhưng nếu là TEAM thì có thể cần
+                // Tuy nhiên trong game đơn giản này, ta chỉ cần render lại UI
+                if(myRole && myTeam) {
+                    socket.emit('team_register', myTeam); // Đăng ký lại để server biết
+                }
+            });
+
+            socket.on('reset_game', () => { location.reload(); });
+            socket.on('update_state', (state) => { lastGameState = state; renderGameUI(); });
+            socket.on('timer_tick', (time) => {
+                if (lastGameState) lastGameState.timer = time;
+                const str = time < 10 ? `0${time}` : time;
+                if(document.getElementById('timer-display')) document.getElementById('timer-display').innerText = str;
+                if(document.getElementById('team-timer')) document.getElementById('team-timer').innerText = str;
+                if(time > 0) playTone(1000, 'sine', 0.05);
+            });
+            socket.on('play_sound', (type) => {
+                if(type === 'bip_bip') playTone(880, 'square', 0.1);
+                else if (type === 'winner') playFileSound('audio-winner');
+                else if (type === 'start_buzz') playFileSound('audio-bell'); 
+                else if (type === 'timeout') playFileSound('audio-timeout'); 
+            });
+        }
+
+        const teams = ['Đội MẶT TRỜI ĐẠI NGÀN', 'Đội NGƯỜI MIỀN NÚI CHẤT', 'Đội THỈNH KINH TRI THỨC', 'Đội ÁNH DƯƠNG', 'Đội BÌNH MINH'];
+        const teamContainer = document.getElementById('team-buttons');
+        teams.forEach(t => {
+            const btn = document.createElement('button');
+            btn.className = "w-full bg-slate-100 border-2 border-slate-200 p-4 rounded-xl text-left font-bold hover:bg-yellow-100 hover:border-yellow-400 flex justify-between items-center transition-all";
+            btn.innerHTML = `<span>${t}</span> <i class="fas fa-chevron-right text-slate-400"></i>`;
+            btn.onclick = () => selectRole('TEAM', t);
+            teamContainer.appendChild(btn);
+        });
+
+        function selectRole(role, team = "") {
+            myRole = role; myTeam = team;
+            document.getElementById('role-screen').classList.add('hidden');
+            if (role === 'HOST') document.getElementById('host-screen').classList.remove('hidden');
+            else {
+                document.getElementById('team-screen').classList.remove('hidden');
+                document.getElementById('my-team-name').innerText = team;
+                
+                // Gửi thông báo đăng ký đội về server
+                if(socket) socket.emit('team_register', team);
+            }
+            renderGameUI();
+        }
+
+        function changeRound(r) { if(socket) socket.emit('host_change_round', r); }
+        function selectPack(id) { if(socket) socket.emit('select_pack', id); }
+        function nextQuestionR1() { if(socket) socket.emit('host_next_question'); }
+        function nextQuestion() { if(socket) socket.emit('host_next_question'); }
+        function backHomeR1() { if(socket) socket.emit('host_back_home'); }
+        function startConsult() { if(socket) socket.emit('host_start_consult'); }
+        function startSteal() { if(socket) socket.emit('host_start_steal'); }
+        function startR2() { if(socket) socket.emit('host_start_r2'); }
+        function resetTimer(time = null) { if(socket) socket.emit('host_reset_timer', time); } 
+        function buzz() { if(socket) socket.emit('team_buzz', myTeam); }
+        function showQuestion() { if(socket) socket.emit('host_show_question'); }
+        
+        function startR1AnswerTimer() { if(socket) socket.emit('host_start_r1_answer_timer'); }
+
+        function resetGame() {
+            if(confirm("Bạn có chắc chắn muốn làm mới toàn bộ game? Tất cả các máy sẽ tải lại trang và về màn hình chọn vai trò.")) {
+                if(socket) socket.emit('host_reset_game');
+            }
+        }
+    </script>
+</body>
+</html>
